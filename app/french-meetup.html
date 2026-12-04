@@ -1,0 +1,264 @@
+<title>프랑스어 모임 연습장</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* layout: 이름표 머리글 + 탭 4개 + 한 단 본문 */
+:root{--bg:#eef1f7;--card:#ffffff;--fg:#17203a;--mute:#58627d;--line:#cfd6e6;--accent:#2740b8;--on:#ffffff;--tag:#c8342f;--soft:#e2e7f6;--good:#1d7a4d;
+--font:"IBM Plex Sans KR",system-ui,sans-serif;--disp:"Gowun Batang",serif}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#10142a;--card:#1a2040;--fg:#e9ecf8;--mute:#a3acc9;--line:#333c66;--accent:#93a6ff;--on:#0d1230;--tag:#ff8078;--soft:#252d57;--good:#6fd3a0;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#10142a;--card:#1a2040;--fg:#e9ecf8;--mute:#a3acc9;--line:#333c66;--accent:#93a6ff;--on:#0d1230;--tag:#ff8078;--soft:#252d57;--good:#6fd3a0;color-scheme:dark}
+body{background:var(--bg);color:var(--fg);font:15px/1.6 var(--font)}
+main{max-width:680px;margin:0 auto;padding-block:20px 40px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));display:flex;flex-direction:column;gap:14px}
+header{border:2px solid var(--tag);border-radius:12px;overflow:hidden;background:var(--card)}
+header p{margin:0;background:var(--tag);color:var(--card);padding:4px 14px;font-size:12px;letter-spacing:.08em}
+h1{font:700 24px/1.3 var(--disp);margin:0;padding:12px 14px;text-wrap:balance}
+h2{font:700 18px/1.4 var(--disp);margin:0}
+nav,.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+button,select,textarea,input{font:inherit;color:inherit}
+button{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:7px 13px;cursor:pointer}
+button.main{background:var(--accent);border-color:var(--accent);color:var(--on);font-weight:600}
+button[aria-selected="true"],button[aria-pressed="true"]{background:var(--soft);border-color:var(--accent);font-weight:600}
+button:disabled{opacity:.5;cursor:default}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+nav button{flex:1}
+section{display:flex;flex-direction:column;gap:12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:8px;min-width:0}
+label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--mute)}
+select,textarea,input{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px;color:var(--fg);width:100%;box-sizing:border-box}
+.msg{max-width:88%;padding:9px 13px;border-radius:14px;background:var(--card);border:1px solid var(--line);overflow-wrap:anywhere}
+.msg.me{align-self:flex-end;background:var(--soft)}
+.msg.them{align-self:flex-start;display:flex;flex-direction:column;gap:6px}
+.small{font-size:13px;color:var(--mute);margin:0}
+.fr{font-weight:600}
+.note{border:1px dashed var(--accent);border-radius:10px;padding:10px 12px;white-space:pre-wrap}
+.item{display:flex;gap:10px;justify-content:space-between;align-items:center;border-top:1px solid var(--line);padding-top:8px}
+.item>div{min-width:0}
+.dots{letter-spacing:3px;color:var(--good);white-space:nowrap}
+#status{min-height:1.4em;color:var(--tag);font-size:13px;margin:0}
+</style>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gowun+Batang:wght@700&family=IBM+Plex+Sans+KR:wght@400;600&display=swap">
+<main>
+<header><p>BONJOUR, JE M'APPELLE…</p><h1>프랑스어 모임 연습장</h1></header>
+<nav role="tablist" id="tabs"></nav>
+<p id="status" role="status"></p>
+<section id="practice"></section>
+<section id="review" hidden></section>
+<section id="phrases" hidden></section>
+<section id="history" hidden></section>
+</main>
+<script>
+(()=>{
+const $=id=>document.getElementById(id);
+function h(tag,props,...kids){const e=document.createElement(tag);for(const[k,v]of Object.entries(props||{})){if(k.startsWith('on'))e[k]=v;else if(k in e)e[k]=v;else e.setAttribute(k,v)}for(const c of kids.flat())if(c!=null&&c!==false)e.append(c);return e}
+const btn=(t,fn,cls)=>h('button',{type:'button',onclick:fn,className:cls||''},t);
+const today=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
+const say=t=>{$('status').textContent=t||''};
+const str=v=>typeof v==='string'?v:'';
+const arr=v=>Array.isArray(v)?v:[];
+
+/* ---------- 기록 ---------- */
+const empty=()=>({profile:{intro:''},errors:[],mastered:[],expressions:[],logs:[]});
+let rec=empty(),ref=null,canSave=false,chain=Promise.resolve();
+function normalize(d){const r=empty();if(d){r.profile=Object.assign(r.profile,d.profile||{});for(const k of['errors','mastered','expressions','logs'])r[k]=arr(d[k])}return r}
+let loadedResolve;const loaded=new Promise(r=>loadedResolve=r);
+function localLoad(){try{return JSON.parse(localStorage.getItem('fr-record'))}catch{return null}}
+async function initStore(){
+  const cl=window.claude;
+  const db=cl?await cl.use('db'):null,user=cl?await cl.use('user'):null;
+  const uid=user?await user.id():null;
+  if(!db||!uid){rec=normalize(localLoad());say('서버 저장을 쓸 수 없어 이 브라우저에만 기록합니다.');loadedResolve();refresh();return}
+  ref=db.doc('data/users/'+uid+'/record');
+  const timer=setTimeout(()=>say('기록을 아직 불러오지 못했습니다. 잠시 기다려 주세요.'),10000);
+  ref.onSnapshot(s=>{
+    if(s.metadata.fromCache&&!s.exists)return;
+    if(!s.metadata.hasPendingWrites)rec=normalize(s.exists?JSON.parse(JSON.stringify(s.data())):null);
+    if(!s.metadata.fromCache){clearTimeout(timer);if(!canSave){canSave=true;say('');loadedResolve()}}
+    refresh();
+  },()=>{clearTimeout(timer);say('기록을 불러오지 못해 이번 연습은 저장되지 않습니다.');ref=null;canSave=false;loadedResolve()});
+}
+/* 변경은 기록을 불러온 뒤에 적용해야 기존 기록을 덮어쓰지 않는다 */
+function change(fn){chain=chain.then(()=>loaded).then(async()=>{
+  fn(rec);rec.logs=rec.logs.slice(0,150);rec.expressions=rec.expressions.slice(0,150);
+  const body=JSON.parse(JSON.stringify(rec));
+  if(ref&&canSave)await ref.set(body);else try{localStorage.setItem('fr-record',JSON.stringify(body))}catch{}
+  refresh();
+}).catch(()=>say('저장에 실패했습니다. 연결을 확인하고 다시 해 주세요.'));return chain}
+
+/* ---------- AI, 음성 ---------- */
+let sample=null,tts=null,dict=null,ready=false;
+async function initCaps(){const cl=window.claude;if(cl){[sample,tts,dict]=await Promise.all([cl.use('sample'),cl.use('tts'),cl.use('dictation')])}ready=true;wireDict();renderPractice();renderReview()}
+function speak(text,rate){
+  const fallback=()=>{if(!window.speechSynthesis){say('이 화면에서는 음성 재생이 안 됩니다.');return}speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(text);u.lang='fr-FR';u.rate=rate||1;speechSynthesis.speak(u)};
+  if(tts)tts.speak(text,{language:'fr',rate:rate||1}).catch(e=>{if(e.code!=='stopped')say('음성을 재생하지 못했습니다.')});else fallback();
+}
+const voiceRow=t=>h('div',{className:'row'},btn('듣기',()=>speak(t)),btn('천천히',()=>speak(t,.75)));
+function errText(e){const c=e&&e.code;if(c==='not_granted'||c==='sampling_disabled')return'AI 사용이 허용되지 않았습니다. 페이지 권한에서 허용해 주세요.';if(c==='rate_limited')return'사용 한도에 걸렸습니다. 잠시 뒤 다시 눌러 주세요.';return'AI 응답을 받지 못했습니다. 다시 눌러 주세요.'}
+let dictTarget=null,dictState='idle';
+function wireDict(){if(!dict)return;dict.onFinal(({text})=>{if(dictTarget)dictTarget.value=(dictTarget.value+text).trimStart()});dict.onState(({state})=>{dictState=state;document.querySelectorAll('.mic').forEach(b=>b.textContent=state==='idle'?'말하기':'말하기 멈춤')})}
+function mic(input){if(!dict)return null;const b=btn('말하기',()=>{dictTarget=input;const p=dictState==='idle'?dict.start({language:'fr'}):dict.stop();p.catch(()=>say('음성 입력을 시작하지 못했습니다. 타자로 입력해 주세요.'))});b.classList.add('mic');return b}
+
+/* ---------- 연습 ---------- */
+const SCENES={
+ meetup:{name:'모임 첫 대화',goal:'인사하고, 자기소개하고, 상대에게 질문한 뒤, 자연스럽게 작별하기',open:"Bonsoir ! Je m'appelle Camille. C'est la première fois que vous venez ?",ko:'안녕하세요! 저는 카미유예요. 처음 오셨어요?'},
+ talk:{name:'대화 이어가기 (취미, 음식, 여행)',goal:'상대 말에 맞장구치고, 되묻고, 화제를 한 번 바꾸기',open:"Alors, qu'est-ce que vous aimez faire le week-end ?",ko:'그럼, 주말에 뭐 하는 걸 좋아하세요?'},
+ lost:{name:'못 알아들었을 때',goal:'천천히 또는 다시 말해 달라고 하고, 모르는 단어를 묻기',open:"Salut ! Dis donc, ça fait longtemps que tu fréquentes ce genre de soirées, ou tu viens juste de débarquer ?",ko:'안녕! 이런 모임에 다닌 지 오래됐어, 아니면 이제 막 온 거야?'},
+ custom:{name:'직접 상황 만들기',goal:'적은 상황에서 하고 싶은 일 해내기',open:'',ko:''}
+};
+const PARTNERS=['프랑스에서 온 사람','캐나다 퀘벡에서 온 사람','한국에 오래 산 프랑스인','프랑스어를 배우는 다른 한국인'];
+const MAX=9;
+let chat=null,form={scene:'meetup',partner:PARTNERS[0],custom:''};
+const transcript=()=>chat.msgs.map(m=>(m.me?'학습자: ':'상대: ')+m.fr).join('\n');
+const setup=()=>`장면: ${chat.sceneName}\n목표: ${chat.goal}\n상대 설정: ${chat.partner}`;
+
+function renderPractice(){
+  const box=$('practice');box.replaceChildren();
+  if(ready&&!sample)box.append(h('p',{className:'note'},'이 화면에서는 AI 대화를 쓸 수 없습니다. claude.ai에 로그인해서 이 페이지를 열어 주세요. 표현 탭은 그대로 쓸 수 있습니다.'));
+  if(!chat){
+    const sc=h('select',{id:'scene',onchange:()=>{form.scene=sc.value;renderPractice()}},Object.entries(SCENES).map(([k,v])=>h('option',{value:k},v.name)));sc.value=form.scene;
+    const pa=h('select',{id:'partner',onchange:()=>form.partner=pa.value},PARTNERS.map(p=>h('option',{value:p},p)));pa.value=form.partner;
+    const cu=h('textarea',{id:'custom',rows:3,value:form.custom,placeholder:'예: 모임이 끝나고 다음에 또 만나자고 약속하고 싶어요.',oninput:()=>form.custom=cu.value});
+    const intro=h('textarea',{id:'intro',rows:2,value:rec.profile.intro,placeholder:'예: 이름 민, 서울 거주, 요리 좋아함 (원하는 만큼만)',onchange:()=>change(r=>r.profile.intro=intro.value.trim())});
+    box.append(h('div',{className:'card'},h('h2',{},'오늘의 장면'),h('label',{},'장면',sc),form.scene==='custom'?h('label',{},'어떤 상황인가요?',cu):h('p',{className:'small'},'목표: '+SCENES[form.scene].goal),h('label',{},'상대',pa),h('label',{},'자기소개에 쓸 정보 (선택, 힌트에만 씁니다)',intro),
+      h('div',{className:'row'},Object.assign(btn('대화 시작',start,'main'),{disabled:!sample}),h('span',{className:'small'},`최대 ${MAX}번 주고받고 끝납니다.`))));
+    return;
+  }
+  box.append(h('p',{className:'small'},`${chat.sceneName} · ${chat.partner} · ${chat.turns}/${MAX} · 목표: ${chat.goal}`));
+  for(const m of chat.msgs){
+    if(m.me){box.append(h('div',{className:'msg me'},m.fr));continue}
+    box.append(h('div',{className:'msg them'},h('span',{className:'fr',lang:'fr'},m.fr),m.show?h('span',{className:'small'},m.ko):null,h('div',{className:'row'},voiceRow(m.fr),btn(m.show?'뜻 숨기기':'뜻 보기',()=>{m.show=!m.show;renderPractice()}))));
+  }
+  if(chat.hint)box.append(h('div',{className:'note'},chat.hint));
+  if(chat.busy)box.append(h('p',{className:'small'},chat.busy));
+  if(!chat.ended){
+    const inp=h('textarea',{id:'say',rows:2,lang:'fr',value:chat.draft,placeholder:'프랑스어로 대답해 보세요',oninput:()=>chat.draft=inp.value,onkeydown:e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();send(inp.value)}}});
+    const off=!!chat.busy;
+    box.append(inp,h('div',{className:'row'},Object.assign(btn('보내기',()=>send(inp.value),'main'),{disabled:off}),mic(inp),Object.assign(btn('힌트',hint),{disabled:off}),Object.assign(btn('끝내고 교정받기',finish),{disabled:off}),btn('그만두기',()=>{chat=null;say('');renderPractice()})));
+  }else if(chat.result)renderResult(box);
+  else if(!chat.busy)box.append(h('div',{className:'row'},btn('교정 다시 받기',finish,'main'),btn('그만두기',()=>{chat=null;renderPractice()})));
+}
+function start(){
+  const s=SCENES[form.scene];
+  if(form.scene==='custom'&&!form.custom.trim()){say('상황을 한 줄 적어 주세요.');return}
+  say('');
+  chat={sceneName:form.scene==='custom'?form.custom.trim():s.name,goal:s.goal,partner:form.partner,msgs:[],turns:0,hint:'',draft:'',busy:'',ended:false,result:null};
+  if(s.open){chat.msgs.push({fr:s.open,ko:s.ko});renderPractice()}else reply();
+}
+async function reply(){
+  const c=chat;c.busy='상대가 말하는 중…';renderPractice();
+  try{
+    const d=await sample.json(`너는 한국에서 열리는 프랑스어 모임 연습의 상대 역이다. 학습자는 초급(A1~A2)이다.\n${setup()}\n규칙: 짧고 쉬운 프랑스어 1~2문장. 처음 만난 사이이므로 기본은 vous. 역할 중에는 교정하지 않는다. 학습자가 천천히 또는 다시 말해 달라고 하면 더 쉽게 말한다. 목표가 모두 달성됐거나 학습자 발화가 ${MAX}번이면 작별 인사로 닫고 done을 true로 한다.\n지금까지 학습자 발화 ${c.turns}번.\n대화:\n${transcript()||'(아직 없음. 네가 먼저 말을 건다.)'}\nJSON만 답한다: {"fr":"다음 상대 대사","ko":"한국어 뜻","done":false}`,{modelTier:'quick',cache:false});
+    if(chat!==c)return;
+    if(!str(d.fr))throw{code:'invalid_json'};
+    c.msgs.push({fr:d.fr,ko:str(d.ko)});c.busy='';say('');
+    if(d.done===true||c.turns>=MAX){finish();return}
+  }catch(e){if(chat!==c)return;c.busy='';say(errText(e));c.retry=true}
+  renderPractice();
+  if(c.retry){c.retry=false;$('practice').append(btn('상대 대답 다시 받기',reply))}
+}
+function send(text){text=text.trim();if(!text||!chat||chat.busy||chat.ended)return;if(dict&&dictState!=='idle')dict.stop().catch(()=>{});chat.msgs.push({me:true,fr:text});chat.turns++;chat.draft='';chat.hint='';reply()}
+async function hint(){
+  const c=chat;c.busy='힌트를 만드는 중…';renderPractice();
+  try{
+    const d=await sample.json(`프랑스어 초급 학습자의 역할극 힌트를 만든다.\n${setup()}\n학습자가 쓰도록 허용한 정보: ${rec.profile.intro||'없음 (개인 정보는 ___ 로 비워 둔다)'}\n대화:\n${transcript()}\n지금 학습자가 할 수 있는 쉬운 대답 2개. JSON만: {"options":[{"fr":"","ko":""}]}`,{modelTier:'quick',cache:false});
+    if(chat!==c)return;c.hint=arr(d.options).map(o=>`${str(o.fr)}\n  ${str(o.ko)}`).join('\n');say('');
+  }catch(e){if(chat!==c)return;say(errText(e))}
+  c.busy='';renderPractice();
+}
+async function finish(){
+  const c=chat;if(!c||c.busy)return;
+  if(!c.turns){chat=null;say('아직 한 번도 말하지 않아 기록하지 않았습니다.');renderPractice();return}
+  c.ended=true;c.busy='교정을 준비하는 중… (잠시 걸립니다)';renderPractice();
+  try{
+    const known=rec.errors.map(e=>({id:e.id,right:e.right}));
+    const d=await sample.json(`너는 한국어 화자를 위한 프랑스어 회화 코치다. 아래 역할극에서 "학습자" 발화만 평가한다.\n${setup()}\n대화:\n${transcript()}\n\n기준은 "상대가 알아듣는가". 가장 중요한 실수만 최대 2개. 실수가 없으면 빈 배열. 억지로 만들지 않는다. 발음은 평가하지 않는다. 음성 입력일 수 있으므로 구두점과 대소문자는 무시한다.\n이미 오답표에 있는 항목: ${JSON.stringify(known)}\n같은 실수를 또 했으면 그 항목의 id를 existingId에 넣는다.\nJSON만: {"summary":"한국어 한두 문장 총평","goalMet":true,"corrections":[{"wrong":"학습자 문장","right":"고친 문장","why":"한국어 한 줄 이유","existingId":""}],"expressions":[{"fr":"이번에 쓰거나 알아 두면 좋은 표현","ko":"뜻"}]}\nexpressions는 최대 3개.`,{cache:false});
+    if(chat!==c)return;
+    const cors=arr(d.corrections).filter(x=>str(x.right)).slice(0,2),ex=arr(d.expressions).filter(x=>str(x.fr)).slice(0,3);
+    c.result={summary:str(d.summary),goalMet:d.goalMet===true,cors,ex,logId:'l'+Date.now(),conf:0};c.busy='';say('');
+    change(r=>{
+      cors.forEach((x,i)=>{
+        const old=r.errors.find(e=>e.id===x.existingId||e.right===x.right);
+        if(old){old.streak=0;old.wrong=str(x.wrong)}else r.errors.unshift({id:'e'+Date.now()+i,right:x.right,wrong:str(x.wrong),why:str(x.why),scene:c.sceneName,streak:0,lastCounted:''});
+      });
+      for(const x of ex)if(!r.expressions.some(y=>y.fr===x.fr))r.expressions.unshift({fr:x.fr,ko:str(x.ko)});
+      r.logs.unshift({id:c.result.logId,date:today(),type:'역할극',scene:c.sceneName,turns:c.turns,goalMet:c.result.goalMet,newExpressions:ex.map(x=>x.fr),confidence:0});
+    });
+  }catch(e){if(chat!==c)return;c.busy='';say(errText(e))}
+  renderPractice();
+}
+function renderResult(box){
+  const r=chat.result;
+  box.append(h('div',{className:'card'},h('h2',{},'역할극 종료'),h('p',{},r.summary),h('p',{className:'small'},r.goalMet?'목표를 달성했습니다.':'목표의 남은 부분은 다음에 다시 해 보세요.'),
+    r.cors.map(x=>h('div',{className:'item'},h('div',{},h('div',{className:'small'},'내 문장: '+str(x.wrong)),h('div',{className:'fr',lang:'fr'},x.right),h('div',{className:'small'},str(x.why))),btn('듣기',()=>speak(x.right)))),
+    r.ex.length?h('p',{className:'small'},'표현: '+r.ex.map(x=>`${x.fr} (${str(x.ko)})`).join(' / ')):null,
+    h('p',{},'오늘 자신감은 몇 점인가요?'),
+    h('div',{className:'row'},[1,2,3,4,5].map(n=>h('button',{type:'button','aria-pressed':String(r.conf===n),onclick:()=>{r.conf=n;change(d=>{const l=d.logs.find(l=>l.id===r.logId);if(l)l.confidence=n});renderPractice()}},String(n)))),
+    h('div',{className:'row'},btn('새 연습',()=>{chat=null;renderPractice()},'main'))));
+}
+
+/* ---------- 복습 ---------- */
+let quiz=null;
+function renderReview(){
+  const box=$('review');box.replaceChildren();
+  if(!quiz){
+    box.append(h('div',{className:'card'},h('h2',{},'틀린 표현 다시 묻기'),h('p',{className:'small'},'서로 다른 복습에서 5번 연속 맞히면 숙달입니다. 틀리면 0부터 다시 셉니다.'),
+      rec.errors.length?Object.assign(btn('복습 시작',startQuiz,'main'),{disabled:!sample}):h('p',{},'아직 복습할 표현이 없습니다. 연습 탭에서 역할극을 마치면 여기에 쌓입니다.'),
+      rec.errors.map(e=>h('div',{className:'item'},h('div',{},h('div',{lang:'fr',className:'fr'},e.right),h('div',{className:'small'},str(e.why))),h('span',{className:'dots','aria-label':`연속 정답 ${e.streak}회`},'●'.repeat(Math.min(5,e.streak||0))+'○'.repeat(Math.max(0,5-(e.streak||0))))))));
+    return;
+  }
+  const q=quiz;
+  if(q.i>=q.items.length){box.append(h('div',{className:'card'},h('h2',{},'복습 끝'),h('p',{},`${q.items.length}개 중 ${q.score}개를 맞혔습니다.`),btn('돌아가기',()=>{quiz=null;renderReview()},'main')));return}
+  const card=h('div',{className:'card'},h('h2',{},`${q.i+1} / ${q.items.length}`),q.question?h('p',{},q.question):null,q.busy?h('p',{className:'small'},q.busy):null);
+  if(q.question&&!q.answer){
+    const inp=h('textarea',{id:'ans',rows:2,lang:'fr',value:q.draft,placeholder:'프랑스어 문장으로 답하세요',oninput:()=>q.draft=inp.value});
+    card.append(inp,h('div',{className:'row'},Object.assign(btn('확인',()=>grade(inp.value),'main'),{disabled:!!q.busy}),mic(inp)));
+  }
+  if(q.answer)card.append(h('p',{},q.answer.correct?'맞았습니다.':'아직입니다.'),h('p',{className:'small'},q.answer.feedback),h('p',{className:'fr',lang:'fr'},q.answer.model),voiceRow(q.answer.model),btn('다음',()=>{q.i++;ask()},'main'));
+  if(!q.question&&!q.busy)card.append(btn('문제 다시 받기',ask));
+  card.append(btn('복습 그만두기',()=>{quiz=null;say('');renderReview()}));
+  box.append(card);
+}
+function startQuiz(){const items=[...rec.errors].sort((a,b)=>String(a.lastCounted).localeCompare(String(b.lastCounted))).slice(0,4).map(e=>({...e}));quiz={items,i:0,score:0};ask()}
+async function ask(){
+  const q=quiz;Object.assign(q,{question:'',answer:null,draft:'',busy:'문제를 만드는 중…'});
+  if(q.i>=q.items.length){change(r=>r.logs.unshift({id:'l'+Date.now(),date:today(),type:'복습',scene:`${q.items.length}개 중 ${q.score}개 정답`,confidence:0}));renderReview();return}
+  renderReview();
+  const it=q.items[q.i];
+  try{
+    const d=await sample.json(`프랑스어 초급 복습 문제를 만든다. 목표 표현: "${it.right}" (이전 오답: "${it.wrong}"). 처음 틀린 장면(${it.scene})과 다른 새 상황을 한국어로 설명하고, 학습자가 그 표현의 핵심을 써서 말해야 하게 한다. 프랑스어 정답은 노출하지 않는다. 매번 다른 상황. 변형 번호 ${Math.floor(Math.random()*10000)}.\nJSON만: {"question":"한국어 문제"}`,{modelTier:'quick',cache:false});
+    if(quiz!==q)return;q.question=str(d.question);say('');
+  }catch(e){if(quiz!==q)return;say(errText(e))}
+  q.busy='';renderReview();
+}
+async function grade(text){
+  text=text.trim();const q=quiz;if(!text||q.busy)return;q.draft=text;q.busy='채점하는 중…';renderReview();
+  const it=q.items[q.i];
+  try{
+    const d=await sample.json(`프랑스어 초급 답안을 채점한다. 문제: ${q.question}\n목표 표현: ${it.right}\n학습자 답: ${text}\n목표 표현의 핵심(이전 오답 "${it.wrong}"에서 틀린 부분)을 바르게 썼고 상대가 알아들으면 correct. 구두점, 대소문자, 사소한 악센트는 무시.\nJSON만: {"correct":true,"feedback":"한국어 한 줄","model":"모범 답 프랑스어"}`,{cache:false});
+    if(quiz!==q)return;
+    q.answer={correct:d.correct===true,feedback:str(d.feedback),model:str(d.model)||it.right};if(q.answer.correct)q.score++;
+    const ok=q.answer.correct;say('');
+    change(r=>{const e=r.errors.find(e=>e.id===it.id);if(!e)return;e.streak=ok?(e.streak||0)+1:0;e.lastCounted=today();if(e.streak>=5){r.errors=r.errors.filter(x=>x!==e);r.mastered.unshift({right:e.right,date:today()})}});
+  }catch(e){if(quiz!==q)return;say(errText(e))}
+  q.busy='';renderReview();
+}
+
+/* ---------- 표현, 기록 ---------- */
+const BASE=[['Bonjour, enchanté(e).','안녕하세요, 반가워요.'],["Je m'appelle ___.",'저는 ___예요.'],["J'habite à ___.",'___에 살아요.'],['Je travaille dans ___.','___ 분야에서 일해요.'],["J'apprends le français depuis ___ ans.",'프랑스어를 ___년째 배우고 있어요.'],["Et vous ? Vous êtes d'où ?",'당신은요? 어디 출신이세요?'],["Qu'est-ce que vous faites dans la vie ?",'무슨 일 하세요?'],["Plus lentement, s'il vous plaît.",'천천히 말해 주세요.'],['Pardon, pouvez-vous répéter ?','다시 말해 주세요.'],['Comment dit-on « ___ » en français ?','___는 프랑스어로 뭐예요?'],['Ravi(e) de faire votre connaissance. À bientôt !','알게 되어 반가웠어요. 또 봐요!']];
+function phraseCard(title,list){return h('div',{className:'card'},h('h2',{},title),list.map(([f,k])=>h('div',{className:'item'},h('div',{},h('div',{className:'fr',lang:'fr'},f),h('div',{className:'small'},k)),btn('듣기',()=>speak(f.replace(/\(e\)/g,'').replace(/___|«|»/g,' '))))))}
+function renderPhrases(){const b=$('phrases');b.replaceChildren(phraseCard('모임 필수 표현',BASE));if(rec.expressions.length)b.append(phraseCard('연습하며 모은 표현',rec.expressions.map(x=>[x.fr,x.ko])))}
+const logLine=l=>`${l.date} · ${l.type} · ${l.scene}${l.confidence?` · 자신감 ${l.confidence}/5`:''}`;
+function renderHistory(){
+  const b=$('history');b.replaceChildren();
+  const out=h('textarea',{rows:8,readOnly:true,hidden:true,id:'export'});
+  b.append(h('div',{className:'card'},h('h2',{},'연습 기록'),rec.logs.length?rec.logs.map(l=>h('div',{className:'item'},h('div',{},logLine(l),arr(l.newExpressions).length?h('div',{className:'small',lang:'fr'},l.newExpressions.join(' / ')):null))):h('p',{},'아직 기록이 없습니다. 첫 역할극을 마치면 날짜별로 쌓입니다.')),
+    h('div',{className:'card'},h('h2',{},'숙달한 표현'),rec.mastered.length?rec.mastered.map(m=>h('div',{className:'item'},h('div',{lang:'fr'},m.right),h('span',{className:'small'},m.date))):h('p',{},'5번 연속 맞힌 표현이 여기에 옮겨집니다.')),
+    h('div',{className:'row'},btn('기록 요약 복사',()=>{const t=['## 활성 오답',...rec.errors.map(e=>`- ${e.right} (틀린 형태: ${e.wrong}) ${e.streak}/5`),'## 숙달',...rec.mastered.map(m=>`- ${m.right} (${m.date})`),'## 로그',...rec.logs.map(l=>'- '+logLine(l))].join('\n');out.value=t;const show=()=>{out.hidden=false;out.select();say('아래 글을 직접 복사해 주세요.')};navigator.clipboard?navigator.clipboard.writeText(t).then(()=>say('복사했습니다.'),show):show()})),out);
+}
+
+/* ---------- 탭 ---------- */
+const TABS=[['practice','연습'],['review','복습'],['phrases','표현'],['history','기록']];
+let tab='practice';
+function renderTabs(){$('tabs').replaceChildren(...TABS.map(([k,n])=>h('button',{type:'button',role:'tab','aria-selected':String(k===tab),onclick:()=>{tab=k;renderTabs()}},k==='review'&&rec.errors.length?`${n} ${rec.errors.length}`:n)));for(const[k]of TABS)$(k).hidden=k!==tab}
+function refresh(){renderTabs();renderPhrases();renderHistory();if(!quiz)renderReview();if(!chat&&!['intro','custom'].includes(document.activeElement&&document.activeElement.id))renderPractice()}
+refresh();initStore().catch(()=>{say('기록을 불러오지 못해 이 브라우저에만 저장합니다.');rec=normalize(localLoad());loadedResolve();refresh()});initCaps();
+})();
+</script>
